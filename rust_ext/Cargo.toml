@@ -1,0 +1,17 @@
+[package]
+name = "agent_flow_rs"
+version = "0.1.0"
+edition = "2021"
+description = "Optional PyO3 Rust accelerator for batch text/diff normalization and Kahn DAG validation"
+license = "MIT"
+
+[lib]
+name = "agent_flow_rs"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+python = ["dep:pyo3"]
+
+[dependencies]
+pyo3 = { version = "0.22", features = ["extension-module"], optional = true }

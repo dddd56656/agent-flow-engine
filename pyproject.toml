@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-flow-engine"
+version = "0.1.0"
+description = "Dynamic DAG workflow engine, 24h digital employee daemon, resilient long-link stream collector, and optional Rust/PyO3 accelerator."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "苏炜炜", email = "sww1248002362@163.com" }]
+dependencies = []
+
+[project.optional-dependencies]
+yaml = ["PyYAML>=6.0"]
+fastapi = ["fastapi>=0.110", "uvicorn>=0.27"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+agentflow = "agentflow.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["agentflow*"]
+
+[tool.setuptools.package-data]
+agentflow = ["static/*.html"]

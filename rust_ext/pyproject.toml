@@ -1,0 +1,14 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "agent-flow-rs"
+version = "0.1.0"
+description = "Optional PyO3 Rust accelerator for agent-flow-engine"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+
+[tool.maturin]
+features = ["python"]
+module-name = "agent_flow_rs"

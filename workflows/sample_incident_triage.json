@@ -1,0 +1,98 @@
+{
+  "id": "incident-triage-guard",
+  "name": "线上告警智能分诊与死信兜底（Incident Triage）",
+  "version": "1.0.0",
+  "description": "演示分支路由与容错：标准化告警日志 → 计算严重度 → 高危触发应急通知与报告 / 低危忽略 → 辅助同步节点模拟持久故障进入死信队列（不阻塞主流程）。",
+  "inputs": {
+    "service": "order-gateway",
+    "error_rate": 0.45,
+    "log": "  ERROR\t5xx timeout spike on /api/checkout\r\nOOM kill observed on pod-3  "
+  },
+  "metadata": {
+    "owner": "苏炜炜",
+    "category": "ops-automation"
+  },
+  "nodes": [
+    {
+      "id": "normalize_log",
+      "name": "清洗告警文本",
+      "type": "transform",
+      "config": {
+        "operation": "normalize_text",
+        "text": "{{input.log}}"
+      }
+    },
+    {
+      "id": "score_severity",
+      "name": "评估告警严重度",
+      "type": "transform",
+      "depends_on": ["normalize_log"],
+      "config": {
+        "operation": "severity_score",
+        "text": "{{steps.normalize_log.normalized}}",
+        "error_rate": "{{input.error_rate}}"
+      }
+    },
+    {
+      "id": "is_critical",
+      "name": "是否为高危告警",
+      "type": "condition",
+      "depends_on": ["score_severity"],
+      "config": {
+        "expression": "steps.score_severity.score >= 70"
+      }
+    },
+    {
+      "id": "critical_summary",
+      "name": "生成应急研判",
+      "type": "llm_mock",
+      "depends_on": ["is_critical", "normalize_log"],
+      "condition": "steps.is_critical.matched == true",
+      "config": {
+        "mode": "mock",
+        "headline": "高危告警分诊：{{input.service}}",
+        "text": "{{steps.normalize_log.normalized}}"
+      }
+    },
+    {
+      "id": "page_oncall",
+      "name": "通知值班群（干跑）",
+      "type": "notify_mock",
+      "depends_on": ["critical_summary"],
+      "condition": "steps.is_critical.matched == true",
+      "config": {
+        "channel": "feishu_oncall",
+        "severity": "critical",
+        "title": "[P1] {{input.service}} 异常分诊",
+        "body": "{{steps.critical_summary.summary}}"
+      }
+    },
+    {
+      "id": "low_risk_digest",
+      "name": "低危归档提示",
+      "type": "notify_mock",
+      "depends_on": ["is_critical"],
+      "condition": "steps.is_critical.matched == false",
+      "config": {
+        "channel": "ops_digest",
+        "severity": "info",
+        "title": "[Info] {{input.service}} 轻微波动",
+        "body": "未达 P1 阈值，已记入观察日志。"
+      }
+    },
+    {
+      "id": "sync_legacy_cmdb",
+      "name": "同步旧 CMDB（演练死信）",
+      "type": "http_mock",
+      "depends_on": ["score_severity"],
+      "retries": 1,
+      "backoff_sec": 0.01,
+      "on_failure": "dead_letter",
+      "config": {
+        "url": "mock://legacy-cmdb/tickets",
+        "method": "POST",
+        "status_code": 502
+      }
+    }
+  ]
+}

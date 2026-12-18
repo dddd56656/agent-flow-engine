@@ -1,0 +1,131 @@
+{
+  "id": "daily-engineering-brief",
+  "name": "每日工程研报自动生成（Daily Brief）",
+  "version": "1.0.0",
+  "description": "演示完整 DAG 链路：模拟拉取动态（含 1 次瞬时故障重试）→ 过滤高优先级条目 → 格式化摘要 → LLM Mock 归纳 → 条件判断 → 生成 Markdown 研报 + 飞书卡片预览。",
+  "inputs": {
+    "team": "基础架构与 AI 工程组",
+    "date": "2026-12-18",
+    "min_score": 70
+  },
+  "schedule": {
+    "cron": "0 9 * * 1-5",
+    "timezone": "UTC"
+  },
+  "metadata": {
+    "owner": "苏炜炜",
+    "category": "digital-employee"
+  },
+  "nodes": [
+    {
+      "id": "fetch_updates",
+      "name": "拉取上游动态",
+      "type": "http_mock",
+      "retries": 2,
+      "backoff_sec": 0.02,
+      "timeout_sec": 5.0,
+      "config": {
+        "url": "mock://feeds/engineering-updates",
+        "method": "GET",
+        "fail_times": 1,
+        "fail_status": 503,
+        "response": {
+          "items": [
+            {"title": "DAG 调度器支持 Kahn 拓扑环检测", "score": 92, "tag": "core"},
+            {"title": "飞书回调新增 HMAC-SHA256 防重放校验", "score": 88, "tag": "security"},
+            {"title": "长连接采集器心跳看门狗压测完成", "score": 81, "tag": "reliability"},
+            {"title": "文档样式微调（低优先级）", "score": 45, "tag": "chore"}
+          ]
+        }
+      }
+    },
+    {
+      "id": "filter_high_signal",
+      "name": "筛选高价值条目",
+      "type": "transform",
+      "depends_on": ["fetch_updates"],
+      "config": {
+        "operation": "filter_items",
+        "items": "{{steps.fetch_updates.data.items}}",
+        "min_score": "{{input.min_score}}"
+      }
+    },
+    {
+      "id": "format_digest_lines",
+      "name": "格式化要点列表",
+      "type": "transform",
+      "depends_on": ["filter_high_signal"],
+      "config": {
+        "operation": "format_lines",
+        "items": "{{steps.filter_high_signal.items}}",
+        "template": "- [{tag}] {title} (score={score})"
+      }
+    },
+    {
+      "id": "summarize_brief",
+      "name": "生成研报摘要",
+      "type": "llm_mock",
+      "depends_on": ["format_digest_lines"],
+      "config": {
+        "mode": "mock",
+        "headline": "{{input.team}} 每日工程简报（{{input.date}}）",
+        "text": "{{steps.format_digest_lines.text}}",
+        "max_bullets": 4
+      }
+    },
+    {
+      "id": "check_has_items",
+      "name": "是否存在重点更新",
+      "type": "condition",
+      "depends_on": ["filter_high_signal"],
+      "config": {
+        "expression": "steps.filter_high_signal.count > 0"
+      }
+    },
+    {
+      "id": "render_report",
+      "name": "渲染 Markdown 研报",
+      "type": "markdown_report",
+      "depends_on": ["summarize_brief", "check_has_items"],
+      "condition": "steps.check_has_items.matched == true",
+      "config": {
+        "title": "{{input.team}} 每日工程简报",
+        "subtitle": "日期：{{input.date}} · 阈值 >= {{input.min_score}}",
+        "summary": "{{steps.summarize_brief.summary}}",
+        "bullets": "{{steps.summarize_brief.bullets}}",
+        "sections": [
+          {
+            "heading": "筛选后条目明细",
+            "body": "{{steps.format_digest_lines.text}}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "notify_feishu",
+      "name": "推送飞书卡片（干跑）",
+      "type": "notify_mock",
+      "depends_on": ["render_report"],
+      "condition": "steps.check_has_items.matched == true",
+      "config": {
+        "channel": "feishu_bot",
+        "severity": "info",
+        "title": "{{input.team}} 每日简报已就绪",
+        "body": "{{steps.summarize_brief.summary}}"
+      }
+    },
+    {
+      "id": "skip_quiet_day",
+      "name": "静默日记录",
+      "type": "notify_mock",
+      "depends_on": ["check_has_items"],
+      "condition": "steps.check_has_items.matched == false",
+      "config": {
+        "channel": "internal_log",
+        "severity": "info",
+        "title": "今日无高优先级更新",
+        "body": "未达到 min_score={{input.min_score}}，跳过群推送。"
+      }
+    }
+  ]
+}

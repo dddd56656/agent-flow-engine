@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>agent-flow-engine · DAG 工作流与数字员工控制台</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --bg-panel: #111c33;
+      --bg-card: #162440;
+      --bg-hover: #1e3156;
+      --border: #253659;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #fb7185;
+      --skip: #64748b;
+      --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+      --sans: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, #1e293b 0%, var(--bg) 50%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.85);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-badge {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center; font-weight: 800; color: #0f172a;
+      font-family: var(--mono); font-size: 15px;
+    }
+    .brand h1 { font-size: 17px; font-weight: 700; letter-spacing: 0.2px; }
+    .brand p { font-size: 12px; color: var(--muted); }
+    .health-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.35);
+      color: var(--ok); font-size: 12px; font-weight: 600;
+    }
+    .health-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+    main { max-width: 1400px; margin: 0 auto; padding: 20px 24px 40px; }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px; margin-bottom: 20px;
+    }
+    .kpi {
+      background: var(--bg-panel); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 16px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 24px; font-weight: 700; margin-top: 4px; font-family: var(--mono); }
+    .kpi-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .workspace {
+      display: grid; grid-template-columns: 300px 1fr; gap: 16px; margin-bottom: 20px;
+    }
+    @media (max-width: 980px) { .workspace { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--bg-panel); border: 1px solid var(--border);
+      border-radius: 14px; overflow: hidden;
+    }
+    .panel-head {
+      padding: 12px 16px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 13px; font-weight: 700;
+    }
+    .panel-body { padding: 14px 16px; }
+    .wf-item {
+      padding: 12px; border: 1px solid var(--border); border-radius: 10px;
+      background: var(--bg-card); margin-bottom: 10px; cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .wf-item:hover, .wf-item.active {
+      border-color: var(--accent); background: var(--bg-hover);
+    }
+    .wf-item-title { font-size: 13px; font-weight: 700; }
+    .wf-item-id { font-size: 11px; color: var(--accent); font-family: var(--mono); margin-top: 2px; }
+    .wf-item-desc { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .dag-canvas {
+      background: #0b1324; border: 1px solid var(--border); border-radius: 10px;
+      overflow-x: auto; min-height: 250px; margin-bottom: 14px;
+    }
+    .run-bar {
+      display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: start;
+    }
+    textarea {
+      width: 100%; min-height: 68px; border-radius: 8px;
+      border: 1px solid var(--border); background: #0b1324; color: var(--text);
+      font-family: var(--mono); font-size: 12px; padding: 8px 10px; resize: vertical;
+    }
+    button.btn {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #0b1324; border: none; border-radius: 8px; padding: 10px 18px;
+      font-weight: 700; font-size: 13px; cursor: pointer; white-space: nowrap;
+    }
+    button.btn:hover { filter: brightness(1.08); }
+    button.btn-ghost {
+      background: transparent; color: var(--accent); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 7px; font-size: 12px; cursor: pointer;
+    }
+    button.btn-ghost:hover { border-color: var(--accent); }
+    .trace-list { margin-top: 14px; display: grid; gap: 8px; }
+    .trace-row {
+      background: var(--bg-card); border: 1px solid var(--border); border-radius: 9px;
+      padding: 10px 12px;
+    }
+    .trace-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+      font-weight: 700; font-family: var(--mono);
+    }
+    .b-succeeded { background: rgba(52,211,153,.16); color: var(--ok); }
+    .b-skipped { background: rgba(100,116,139,.24); color: #cbd5e1; }
+    .b-dead_lettered, .b-partial_failed { background: rgba(251,191,36,.16); color: var(--warn); }
+    .b-failed { background: rgba(251,113,133,.16); color: var(--err); }
+    pre.json {
+      background: #09101f; border: 1px solid var(--border); border-radius: 7px;
+      padding: 8px 10px; font-family: var(--mono); font-size: 11px; color: #cbd5e1;
+      overflow-x: auto; max-height: 220px; margin-top: 8px; white-space: pre-wrap;
+    }
+    .tabs { display: flex; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+    .tab {
+      background: transparent; color: var(--muted); border: 1px solid transparent;
+      padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .tab.active { background: var(--bg-card); border-color: var(--accent); color: var(--text); }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .mono { font-family: var(--mono); }
+    .empty { color: var(--muted); font-size: 12px; padding: 16px 0; text-align: center; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-badge">AF</div>
+      <div>
+        <h1>agent-flow-engine</h1>
+        <p>动态 DAG 工作流调度 · 24h 数字员工 · 长连接弹性采集（零外部 CDN）</p>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <button class="btn-ghost" onclick="refreshAll()">刷新状态</button>
+      <div class="health-pill" id="healthPill">
+        <span class="health-dot"></span>
+        <span id="healthText">连接中...</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="kpi-grid">
+      <div class="kpi"><div class="kpi-label">已注册工作流</div><div class="kpi-val" id="kpiWf">-</div><div class="kpi-sub" id="kpiNodes">节点类型: -</div></div>
+      <div class="kpi"><div class="kpi-label">累计运行次数</div><div class="kpi-val" id="kpiRuns">-</div><div class="kpi-sub" id="kpiRate">成功率: -</div></div>
+      <div class="kpi"><div class="kpi-label">未处理死信</div><div class="kpi-val" id="kpiDl">-</div><div class="kpi-sub">失败隔离可审计</div></div>
+      <div class="kpi"><div class="kpi-label">Webhook 事件</div><div class="kpi-val" id="kpiWh">-</div><div class="kpi-sub">HMAC + 幂等去重</div></div>
+      <div class="kpi"><div class="kpi-label">长连接采集状态</div><div class="kpi-val" style="font-size:18px" id="kpiCol">-</div><div class="kpi-sub" id="kpiColSub">重连 / 帧数: -</div></div>
+    </section>
+
+    <section class="workspace">
+      <div class="panel">
+        <div class="panel-head"><span>工作流列表</span><span class="mono" style="color:var(--muted)" id="rustTag">Python</span></div>
+        <div class="panel-body" id="wfList"><div class="empty">加载中...</div></div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <span id="activeWfTitle">选择左侧工作流查看 DAG 拓扑</span>
+          <span class="mono" style="color:var(--muted);font-size:11px" id="activeWfOrder"></span>
+        </div>
+        <div class="panel-body">
+          <div class="dag-canvas" id="dagCanvas"></div>
+          <div class="run-bar">
+            <textarea id="runInputs" placeholder='覆盖输入 JSON，例如: {"min_score": 90}'></textarea>
+            <button class="btn" id="runBtn" onclick="triggerRun()">一键运行 DAG</button>
+          </div>
+          <div id="runResultSummary" style="margin-top:10px;font-size:12px;color:var(--muted);"></div>
+          <div class="trace-list" id="traceList"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="tabs">
+        <button class="tab active" data-tab="runs" onclick="switchTab('runs')">运行历史</button>
+        <button class="tab" data-tab="dlq" onclick="switchTab('dlq')">死信队列</button>
+        <button class="tab" data-tab="collector" onclick="switchTab('collector')">长连接采集器</button>
+        <button class="tab" data-tab="webhook" onclick="switchTab('webhook')">飞书 Webhook 接入</button>
+      </div>
+      <div class="panel-body" id="tabBody"></div>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      workflows: [],
+      selectedId: null,
+      runs: [],
+      deadLetters: [],
+      collector: {},
+      tab: "runs",
+    };
+
+    const NODE_COLORS = {
+      http_mock: "#38bdf8",
+      transform: "#a78bfa",
+      condition: "#fbbf24",
+      llm_mock: "#34d399",
+      markdown_report: "#60a5fa",
+      notify_mock: "#f472b6",
+    };
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => (
+        {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]
+      ));
+    }
+
+    async function api(path, opts) {
+      const res = await fetch(path, opts);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    async function refreshAll() {
+      const [health, wfs, runs, dlq, col] = await Promise.all([
+        api("/health"),
+        api("/workflows"),
+        api("/runs?limit=30"),
+        api("/dead-letters"),
+        api("/collector/status"),
+      ]);
+      document.getElementById("healthText").textContent = `运行中 · uptime ${health.uptime_sec}s`;
+      document.getElementById("rustTag").textContent = health.rust_ext_loaded ? "Rust PyO3" : "Stdlib Python";
+      const st = health.stats || {};
+      document.getElementById("kpiWf").textContent = st.workflows ?? 0;
+      document.getElementById("kpiNodes").textContent = `节点类型: ${(health.registered_nodes || []).length}`;
+      document.getElementById("kpiRuns").textContent = st.runs_total ?? 0;
+      document.getElementById("kpiRate").textContent = `成功率: ${((st.success_rate || 0) * 100).toFixed(1)}%`;
+      document.getElementById("kpiDl").textContent = st.dead_letters_open ?? 0;
+      document.getElementById("kpiWh").textContent = st.webhook_events ?? 0;
+      document.getElementById("kpiCol").textContent = col.state || "idle";
+      document.getElementById("kpiColSub").textContent = `重连 ${col.reconnect_count ?? 0} · 帧 ${col.frames_received ?? 0}`;
+
+      state.workflows = wfs.workflows || [];
+      state.runs = runs.runs || [];
+      state.deadLetters = dlq.dead_letters || [];
+      state.collector = col || {};
+
+      if (!state.selectedId && state.workflows.length > 0) {
+        selectWorkflow(state.workflows[0].id);
+      } else {
+        renderWorkflowList();
+        renderActiveDag();
+      }
+      renderTab();
+    }
+
+    function renderWorkflowList() {
+      const el = document.getElementById("wfList");
+      if (!state.workflows.length) {
+        el.innerHTML = `<div class="empty">暂无工作流</div>`;
+        return;
+      }
+      el.innerHTML = state.workflows.map(w => `
+        <div class="wf-item ${w.id === state.selectedId ? "active" : ""}" onclick="selectWorkflow('${esc(w.id)}')">
+          <div class="wf-item-title">${esc(w.name)}</div>
+          <div class="wf-item-id">${esc(w.id)} · v${esc(w.version)}</div>
+          <div class="wf-item-desc">${esc(w.description || "")}</div>
+        </div>
+      `).join("");
+    }
+
+    function selectWorkflow(id) {
+      state.selectedId = id;
+      const wf = state.workflows.find(w => w.id === id);
+      if (wf) {
+        document.getElementById("activeWfTitle").textContent = wf.name;
+        document.getElementById("activeWfOrder").textContent = `Kahn 拓扑层数: ${(wf.layers || []).length}`;
+        document.getElementById("runInputs").value = JSON.stringify((wf.definition && wf.definition.inputs) || {}, null, 2);
+      }
+      renderWorkflowList();
+      renderActiveDag();
+    }
+
+    function renderActiveDag() {
+      const canvas = document.getElementById("dagCanvas");
+      const wf = state.workflows.find(w => w.id === state.selectedId);
+      if (!wf) { canvas.innerHTML = `<div class="empty">未选择工作流</div>`; return; }
+      const nodes = (wf.definition && wf.definition.nodes) || [];
+      const layers = wf.layers || [nodes.map(n => n.id)];
+      const nodeMap = {};
+      nodes.forEach(n => { nodeMap[n.id] = n; });
+
+      const colW = 195, rowH = 84, padX = 28, padY = 28, boxW = 148, boxH = 52;
+      const maxRows = Math.max(1, ...layers.map(l => l.length));
+      const width = Math.max(640, layers.length * colW + padX * 2);
+      const height = Math.max(220, maxRows * rowH + padY * 2);
+
+      const pos = {};
+      layers.forEach((layer, ci) => {
+        const offsetY = ((maxRows - layer.length) * rowH) / 2;
+        layer.forEach((nid, ri) => {
+          pos[nid] = { x: padX + ci * colW, y: padY + offsetY + ri * rowH };
+        });
+      });
+
+      const edgesSvg = [];
+      nodes.forEach(n => {
+        (n.depends_on || []).forEach(dep => {
+          if (!pos[dep] || !pos[n.id]) return;
+          const x1 = pos[dep].x + boxW, y1 = pos[dep].y + boxH / 2;
+          const x2 = pos[n.id].x, y2 = pos[n.id].y + boxH / 2;
+          const mx = (x1 + x2) / 2;
+          const stroke = n.condition ? "#fbbf24" : "#38bdf8";
+          const dash = n.condition ? 'stroke-dasharray="5,4"' : "";
+          edgesSvg.push(`<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" fill="none" stroke="${stroke}" stroke-opacity="0.72" stroke-width="2" ${dash} marker-end="url(#arrow)" />`);
+        });
+      });
+
+      const nodesSvg = nodes.map(n => {
+        const p = pos[n.id];
+        if (!p) return "";
+        const color = NODE_COLORS[n.type] || "#94a3b8";
+        return `
+          <g transform="translate(${p.x},${p.y})">
+            <rect width="${boxW}" height="${boxH}" rx="10" fill="#162440" stroke="${color}" stroke-width="1.6"/>
+            <rect width="6" height="${boxH}" rx="3" fill="${color}"/>
+            <text x="14" y="21" fill="#e2e8f0" font-size="11.5" font-weight="700">${esc((n.name || n.id).slice(0, 14))}</text>
+            <text x="14" y="38" fill="${color}" font-size="10" font-family="Consolas,monospace">${esc(n.type)}</text>
+          </g>`;
+      }).join("");
+
+      canvas.innerHTML = `
+        <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+          <defs>
+            <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+              <path d="M0,0 L0,6 L7,3 z" fill="#64748b"/>
+            </marker>
+          </defs>
+          ${edgesSvg.join("")}
+          ${nodesSvg}
+        </svg>`;
+    }
+
+    async function triggerRun() {
+      if (!state.selectedId) return;
+      const btn = document.getElementById("runBtn");
+      btn.disabled = true;
+      btn.textContent = "执行中...";
+      try {
+        let inputs = {};
+        const raw = document.getElementById("runInputs").value.trim();
+        if (raw) inputs = JSON.parse(raw);
+        const res = await api(`/workflows/${encodeURIComponent(state.selectedId)}/run`, {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({inputs}),
+        });
+        renderTrace(res);
+        await refreshAll();
+      } catch (err) {
+        document.getElementById("runResultSummary").innerHTML = `<span style="color:var(--err)">运行失败: ${esc(err.message)}</span>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "一键运行 DAG";
+      }
+    }
+
+    function renderTrace(run) {
+      document.getElementById("runResultSummary").innerHTML =
+        `最近运行 <span class="mono">${esc(run.run_id)}</span> · 状态 <span class="badge b-${esc(run.status)}">${esc(run.status)}</span> · 耗时 <span class="mono">${esc(run.duration_ms)}ms</span>`;
+      const list = document.getElementById("traceList");
+      list.innerHTML = (run.steps || []).map(st => `
+        <div class="trace-row">
+          <div class="trace-top">
+            <div>
+              <strong>${esc(st.node_id)}</strong>
+              <span class="mono" style="color:var(--muted);font-size:11px;margin-left:6px">${esc(st.node_type)}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="mono" style="font-size:11px;color:var(--muted)">tries=${st.attempts} · ${st.duration_ms}ms</span>
+              <span class="badge b-${esc(st.status)}">${esc(st.status)}</span>
+            </div>
+          </div>
+          ${st.error ? `<div style="color:var(--err);font-size:11px;margin-top:4px">${esc(st.error)}</div>` : ""}
+          <details style="margin-top:6px">
+            <summary style="cursor:pointer;font-size:11px;color:var(--accent)">查看输出 JSON</summary>
+            <pre class="json">${esc(JSON.stringify(st.output, null, 2))}</pre>
+          </details>
+        </div>
+      `).join("");
+    }
+
+    async function inspectRun(runId) {
+      const data = await api(`/runs/${encodeURIComponent(runId)}`);
+      if (data.workflow_id && data.workflow_id !== state.selectedId) {
+        selectWorkflow(data.workflow_id);
+      }
+      renderTrace(data);
+      window.scrollTo({top: 220, behavior: "smooth"});
+    }
+
+    async function resolveDeadLetter(id) {
+      await api(`/dead-letters/${id}/resolve`, {method: "POST"});
+      await refreshAll();
+    }
+
+    function switchTab(tab) {
+      state.tab = tab;
+      document.querySelectorAll(".tab").forEach(el => {
+        el.classList.toggle("active", el.dataset.tab === tab);
+      });
+      renderTab();
+    }
+
+    function renderTab() {
+      const body = document.getElementById("tabBody");
+      if (state.tab === "runs") {
+        if (!state.runs.length) {
+          body.innerHTML = `<div class="empty">尚无运行记录，点击上方“一键运行 DAG”体验。</div>`;
+          return;
+        }
+        body.innerHTML = `<table><thead><tr><th>Run ID</th><th>工作流</th><th>触发源</th><th>状态</th><th>耗时</th><th>时间</th><th></th></tr></thead><tbody>
+          ${state.runs.map(r => `<tr>
+            <td class="mono">${esc(r.run_id)}</td>
+            <td class="mono">${esc(r.workflow_id)}</td>
+            <td>${esc(r.trigger_type)}</td>
+            <td><span class="badge b-${esc(r.status)}">${esc(r.status)}</span></td>
+            <td class="mono">${esc(r.duration_ms)}ms</td>
+            <td class="mono" style="color:var(--muted)">${esc((r.started_at || "").slice(0, 19))}</td>
+            <td><button class="btn-ghost" onclick="inspectRun('${esc(r.run_id)}')">查看轨迹</button></td>
+          </tr>`).join("")}</tbody></table>`;
+      } else if (state.tab === "dlq") {
+        if (!state.deadLetters.length) {
+          body.innerHTML = `<div class="empty">死信队列为空。</div>`;
+          return;
+        }
+        body.innerHTML = `<table><thead><tr><th>ID</th><th>工作流 / 节点</th><th>原因</th><th>状态</th><th></th></tr></thead><tbody>
+          ${state.deadLetters.map(d => `<tr>
+            <td class="mono">#${d.id}</td>
+            <td class="mono">${esc(d.workflow_id)} / ${esc(d.node_id)}</td>
+            <td style="color:var(--err)">${esc(d.reason)}</td>
+            <td>${d.resolved ? '<span class="badge b-succeeded">resolved</span>' : '<span class="badge b-dead_lettered">open</span>'}</td>
+            <td>${d.resolved ? "" : `<button class="btn-ghost" onclick="resolveDeadLetter(${d.id})">标记已处理</button>`}</td>
+          </tr>`).join("")}</tbody></table>`;
+      } else if (state.tab === "collector") {
+        const c = state.collector || {};
+        body.innerHTML = `
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px;">
+            <div class="kpi"><div class="kpi-label">状态机</div><div class="kpi-val" style="font-size:17px">${esc(c.state)}</div></div>
+            <div class="kpi"><div class="kpi-label">自动重连次数</div><div class="kpi-val" style="font-size:17px">${esc(c.reconnect_count ?? 0)}</div></div>
+            <div class="kpi"><div class="kpi-label">接收帧 / 丢弃</div><div class="kpi-val" style="font-size:17px">${esc(c.frames_received ?? 0)} / ${esc(c.frames_dropped ?? 0)}</div></div>
+            <div class="kpi"><div class="kpi-label">心跳 发送 / 丢失</div><div class="kpi-val" style="font-size:17px">${esc(c.heartbeats_sent ?? 0)} / ${esc(c.heartbeats_missed ?? 0)}</div></div>
+          </div>
+          <pre class="json">${esc(JSON.stringify({last_error: c.last_error, state_history: c.state_history || [], recent_frames: c.recent_frames || []}, null, 2))}</pre>`;
+      } else {
+        body.innerHTML = `
+          <p style="font-size:12px;color:var(--muted);margin-bottom:8px;">
+            接口：<code class="mono">POST /webhooks/feishu</code> · 签名算法：<code class="mono">HMAC-SHA256(secret, "{timestamp}.{nonce}.{raw_body}")</code>（同时支持 <code class="mono">X-Signature-Mode: feishu_v2_sha256</code> 与 <code class="mono">url_verification</code> 握手）。
+          </p>
+          <pre class="json">Headers:
+  Content-Type: application/json
+  X-Timestamp: &lt;unix_epoch_sec&gt;
+  X-Nonce: &lt;random_nonce&gt;
+  X-Signature: &lt;hex_hmac_sha256&gt;
+  X-Idempotency-Key: &lt;optional_event_id&gt;
+
+Body:
+{
+  "header": {"event_id": "evt-1001", "event_type": "alert.incident"},
+  "event": {"service": "order-gateway", "error_rate": 0.42, "log": "5xx timeout"}
+}</pre>`;
+      }
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 6000);
+  </script>
+</body>
+</html>

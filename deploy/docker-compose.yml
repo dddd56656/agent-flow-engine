@@ -1,0 +1,41 @@
+services:
+  agent-flow:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: agent-flow-engine
+    ports:
+      - "8765:8765"
+    environment:
+      AGENTFLOW_WEBHOOK_SECRET: ${AGENTFLOW_WEBHOOK_SECRET:-dev-feishu-secret-change-me}
+      AGENTFLOW_LLM_API_KEY: ${AGENTFLOW_LLM_API_KEY:-}
+      AGENTFLOW_LLM_BASE_URL: ${AGENTFLOW_LLM_BASE_URL:-https://api.openai.com/v1}
+      AGENTFLOW_LLM_MODEL: ${AGENTFLOW_LLM_MODEL:-gpt-4o-mini}
+    volumes:
+      - agentflow_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health').read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  feishu-bridge:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: agent-flow-feishu-bridge
+    depends_on:
+      agent-flow:
+        condition: service_healthy
+    environment:
+      AGENTFLOW_ENGINE_URL: http://agent-flow:8765/webhooks/feishu
+      FEISHU_VERIFICATION_TOKEN: ${FEISHU_VERIFICATION_TOKEN:-}
+      FEISHU_ENCRYPT_KEY: ${FEISHU_ENCRYPT_KEY:-}
+      AGENTFLOW_WEBHOOK_SECRET: ${AGENTFLOW_WEBHOOK_SECRET:-dev-feishu-secret-change-me}
+      OPENCLAW_GATEWAY_URL: ${OPENCLAW_GATEWAY_URL:-}
+    command: ["python", "deploy/feishu_openclaw_adapter.py", "--check"]
+    profiles: ["bridge"]
+
+volumes:
+  agentflow_data:

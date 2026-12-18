@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.venv/
+venv/
+
+# Local SQLite & runtime artifacts
+.agentflow/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite3
+
+# Rust
+rust_ext/target/
+rust_ext/Cargo.lock
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
